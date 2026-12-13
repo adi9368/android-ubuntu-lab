@@ -1,0 +1,55 @@
+
+name: Ubuntu XFCE RDP Lab
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ubuntu-rdp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Install XFCE and XRDP
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y xfce4 xfce4-goodies xrdp xorgxrdp dbus-x11
+          sudo adduser xrdp ssl-cert || true
+          echo "startxfce4" | sudo tee /home/runner/.xsession
+          sudo chown runner:runner /home/runner/.xsession
+
+      - name: Set RDP password
+        env:
+          LAB_PASSWORD: ${{ secrets.LAB_PASSWORD }}
+        run: |
+          if [ -z "$LAB_PASSWORD" ]; then
+            echo "LAB_PASSWORD secret is missing"
+            exit 1
+          fi
+          echo "runner:$LAB_PASSWORD" | sudo chpasswd
+
+      - name: Start XRDP
+        run: |
+          sudo systemctl enable xrdp
+          sudo systemctl restart xrdp
+          sudo systemctl status xrdp --no-pager
+
+      - name: Connect Tailscale
+        env:
+          TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+        run: |
+          if [ -z "$TAILSCALE_AUTHKEY" ]; then
+            echo "TAILSCALE_AUTHKEY secret is missing"
+            exit 1
+          fi
+          curl -fsSL https://tailscale.com/install.sh | sh
+          sudo tailscale up --authkey="$TAILSCALE_AUTHKEY" --hostname="gh-xfce-${GITHUB_RUN_ID}"
+          echo "Ubuntu Tailscale IP:"
+          sudo tailscale ip -4
+
+      - name: Keep Ubuntu alive
+        run: |
+          echo "Ubuntu RDP Lab is ready."
+          while true; do
+            sleep 60
+          done
